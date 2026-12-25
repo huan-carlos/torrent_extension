@@ -1,6 +1,7 @@
 {
   "name": "detector-magnet",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "test": "node --test tests/unit/*.test.js",
     "test:e2e": "playwright test"

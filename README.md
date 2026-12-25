@@ -37,3 +37,7 @@ npm run test:e2e    # extensão carregada no Chromium
 - Shadow DOM fechado, Web Workers e WebSocket não são observados.
 - Não funciona nas páginas internas do navegador nem nas lojas de extensões.
 - Em arquivos locais (`file://`), é preciso ligar "Permitir acesso a URLs de arquivo" nos detalhes da extensão.
+
+## Licença
+
+[MIT](LICENSE)
