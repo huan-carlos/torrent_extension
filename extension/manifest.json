@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Detector de Magnet",
+  "version": "1.0.0",
+  "description": "Mostra os links magnet de torrent da página e permite copiá-los.",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage", "webNavigation", "webRequest"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "src/background.js" },
+  "action": { "default_title": "Detector de Magnet" }
+}
