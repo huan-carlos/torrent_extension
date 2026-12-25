@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; --line: #8884; --accent: #c62828; }
+body { width: 380px; margin: 0; font: 13px/1.4 system-ui, sans-serif; }
+h1 { font-size: 14px; margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+ul { list-style: none; margin: 0; padding: 0; max-height: 440px; overflow-y: auto; }
+li { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+li:last-child { border-bottom: 0; }
+.name, .uri { grid-column: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.name { font-weight: 600; }
+.uri { font: 11px ui-monospace, monospace; opacity: .65; }
+button { grid-column: 2; grid-row: 1 / span 2; min-width: 78px; padding: 6px 10px; border: 1px solid var(--accent); border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+button:hover, button:focus-visible { background: var(--accent); color: #fff; }
