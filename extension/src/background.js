@@ -39,6 +39,13 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (links.length) add(sender.tab.id, links, sender.tab.url);
 });
 
+// Download que o servidor redireciona para magnet: nunca aparece na página.
+chrome.webRequest.onBeforeRedirect.addListener(({ tabId, redirectUrl, initiator }) => {
+  if (tabId < 0) return;
+  const link = sanitize({ uri: redirectUrl, source: 'network' });
+  if (link) add(tabId, [link], initiator ?? '');
+}, { urls: ['<all_urls>'] });
+
 chrome.webNavigation.onCommitted.addListener(({ tabId, frameId, url }) => {
   if (frameId === 0) enqueue(() => save(tabId, empty(url)));
 });
