@@ -1,0 +1,8 @@
+{
+  "name": "detector-magnet",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/unit/*.test.js",
+    "test:e2e": "playwright test"
+  }
+}
