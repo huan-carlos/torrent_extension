@@ -29,3 +29,8 @@ test('limite de 500', () => {
   const many = Array.from({ length: 600 }, (_, i) => ({ hash: `h${i}`, uri: 'u', name: null, source: 'dom' }));
   assert.equal(addLinks(empty('https://a/'), many, 1).links.length, 500);
 });
+test('versão mais completa da mesma URI substitui a truncada', () => {
+  let s = addLinks(empty('https://a/'), [{ hash: 'h', uri: 'magnet:?a', name: null, source: 'dom' }], 1);
+  s = addLinks(s, [{ hash: 'h', uri: 'magnet:?a&tr=x', name: null, source: 'dom' }], 2);
+  assert.equal(s.links[0].uri, 'magnet:?a&tr=x');
+});
