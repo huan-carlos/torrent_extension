@@ -90,7 +90,7 @@ test('pushState zera e varre de novo; âncora não zera', async ({ page, server,
 test('shadow DOM aninhado continua na lista depois de uma troca de rota', async ({ page, server, numbers }) => {
   await open(page, server, `<div id="h"></div><script>
     const a = h.attachShadow({mode:'open'}); a.innerHTML = '<div></div>';
-    a.firstChild.attachShadow({mode:'open'}).innerHTML = '<a href="${magnet(1)}">s</a>';
+    a.firstChild.attachShadow({mode:'open'}).innerHTML = '<a href="magnet:?xt=urn:btih:' + '1'.padStart(40,'0') + '">s</a>';
   </script>`);
   await expect.poll(numbers(page)).toEqual([1]);
   await page.evaluate(() => history.pushState({}, '', '/outra-rota'));
