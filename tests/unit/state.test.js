@@ -34,3 +34,8 @@ test('versão mais completa da mesma URI substitui a truncada', () => {
   s = addLinks(s, [{ hash: 'h', uri: 'magnet:?a&tr=x', name: null, source: 'dom' }], 2);
   assert.equal(s.links[0].uri, 'magnet:?a&tr=x');
 });
+test('link revisto na rede conta como recente', () => {
+  let s = addLinks(empty('https://a/1'), [{ hash: 'h', uri: 'u', name: null, source: 'dom' }], 1000);
+  s = addLinks(s, [{ hash: 'h', uri: 'u', name: null, source: 'network' }], 9000);
+  assert.deepEqual(sameDocumentChange(s, 'https://a/2', 10000).links.map((l) => l.hash), ['h']);
+});

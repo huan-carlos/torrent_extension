@@ -9,11 +9,13 @@
   const dispatch = EventTarget.prototype.dispatchEvent;
   const Custom = CustomEvent;
   const stringify = JSON.stringify;
+  const MAX_JSON_VALUES = 20000;
 
-  function emit(value, source = 'dom') {
+  // whole: o texto é o próprio link (URL, campo), não um corpo ou uma frase.
+  function emit(value, source = 'dom', whole = source === 'dom') {
     const text = typeof value === 'string' ? value : value instanceof URL ? value.href : null;
     if (!text || !HINT.test(text)) return;
-    dispatch.call(doc, new Custom('magnet-detector:found', { detail: stringify({ text, source }) }));
+    dispatch.call(doc, new Custom('magnet-detector:found', { detail: stringify({ text, source, whole }) }));
   }
 
   // Erro na inspeção nunca chega à página.
@@ -31,11 +33,12 @@
     });
   }
 
+  const isLink = (node) => node instanceof HTMLAnchorElement || node instanceof HTMLAreaElement;
+
   before(window, 'open', (_, [url]) => emit(url));
-  for (const Anchor of [HTMLAnchorElement, HTMLAreaElement]) {
-    before(Anchor.prototype, 'click', (self) => emit(self.href));
-    before(Anchor.prototype, 'dispatchEvent', (self, [event]) => event?.type === 'click' && emit(self.href));
-  }
+  // Envolve o método onde ele é definido: assim substituições feitas pela página continuam valendo.
+  before(HTMLElement.prototype, 'click', (self) => isLink(self) && emit(self.href));
+  before(EventTarget.prototype, 'dispatchEvent', (self, [event]) => isLink(self) && event?.type === 'click' && emit(self.href));
   for (const method of ['submit', 'requestSubmit']) {
     before(HTMLFormElement.prototype, method, (self) => emit(self.getAttribute('action')));
   }
@@ -61,41 +64,50 @@
 
   window.navigation?.addEventListener('navigate', (event) => safely(() => emit(event.destination.url)));
 
-  // Lê uma cópia do corpo até o limite; acima dele, desiste sem inspecionar.
-  async function inspectResponse(response) {
-    const type = response.headers.get('content-type') || '';
-    if (!TEXT_TYPE.test(type) || Number(response.headers.get('content-length')) > MAX_BODY || !response.body) return;
-    const reader = response.clone().body.getReader();
-    const decoder = new TextDecoder();
-    let text = '';
-    let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_BODY) return reader.cancel();
-      text += decoder.decode(value, { stream: true });
+  // Percorre um JSON já interpretado sem serializá-lo, com orçamento fixo.
+  function emitJson(value) {
+    const stack = [value];
+    for (let seen = 0; stack.length && seen < MAX_JSON_VALUES; seen++) {
+      const item = stack.pop();
+      if (typeof item === 'string') {
+        if (item.length <= MAX_BODY) emit(item, 'network');
+      } else if (item && typeof item === 'object') {
+        for (const key in item) {
+          stack.push(item[key]);
+          if (stack.length >= MAX_JSON_VALUES) break;
+        }
+      }
     }
-    emit(text + decoder.decode(), 'network');
   }
 
-  if (window.fetch) {
-    window.fetch = wrap(window.fetch, (target, self, args) =>
+  function emitText(text) {
+    if (typeof text === 'string' && text.length <= MAX_BODY) emit(text, 'network');
+  }
+
+  // Inspeciona só o que a própria página lê. Copiar o corpo manteria a conexão
+  // aberta depois de a página cancelar um stream.
+  function tap(method, inspect) {
+    const original = window.Response?.prototype[method];
+    if (!original) return;
+    Response.prototype[method] = wrap(original, (target, self, args) =>
       // Encadeado: se a página não tratar a rejeição, o aviso continua aparecendo.
-      Reflect.apply(target, self, args).then((response) => {
-        inspectResponse(response).catch(() => {});
-        return response;
+      Reflect.apply(target, self, args).then((result) => {
+        safely(() => inspect(result, self));
+        return result;
       }));
   }
+  tap('json', emitJson);
+  tap('text', (text, response) => {
+    const type = response.headers.get('content-type') || '';
+    if (!type || TEXT_TYPE.test(type)) emitText(text);
+  });
 
-  function onXhrLoad() {
+  function onXhrLoad(event) {
     safely(() => {
       const type = this.getResponseHeader('content-type') || '';
-      if (type && !TEXT_TYPE.test(type)) return;
-      let text = null;
-      if (this.responseType === '' || this.responseType === 'text') text = this.responseText;
-      else if (this.responseType === 'json') text = stringify(this.response);
-      if (text && text.length <= MAX_BODY) emit(text, 'network');
+      if ((type && !TEXT_TYPE.test(type)) || event.loaded > MAX_BODY) return;
+      if (this.responseType === '' || this.responseType === 'text') emitText(this.responseText);
+      else if (this.responseType === 'json') emitJson(this.response);
     });
   }
   const watched = new WeakSet();

@@ -95,7 +95,7 @@ test('não interfere: retornos, corpo e funções nativas', async ({ page, serve
     return {
       open: w === null || typeof w.close === 'function',
       body: await (await fetch('/data')).text(),
-      native: [fetch, window.open, XMLHttpRequest.prototype.send].every((f) => String(f).includes('[native code]')),
+      native: [fetch, window.open, XMLHttpRequest.prototype.send, Response.prototype.text].every((f) => String(f).includes('[native code]')),
       names: [fetch.name, window.open.name],
     };
   });

@@ -12,7 +12,9 @@
       if (known) {
         // Uma leitura mais completa da mesma URI substitui a truncada.
         const longer = uri.length > known.uri.length && uri.startsWith(known.uri);
-        byHash.set(hash, { ...known, uri: longer ? uri : known.uri, name: known.name || name });
+        // Visto de novo na rede: conta como recente para a regra de troca de rota.
+        const fresh = source === 'network' ? { source, seenAt: now } : null;
+        byHash.set(hash, { ...known, ...fresh, uri: longer ? uri : known.uri, name: known.name || name });
       } else if (byHash.size < MAX_LINKS) {
         byHash.set(hash, { hash, uri, name, source, seenAt: now });
       }

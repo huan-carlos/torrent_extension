@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Página de teste do Detector de Magnet</title>
+</head>
+<body>
+  <h1>Página de teste</h1>
+  <p>Ao abrir, o ícone deve mostrar 2. Cada botão acrescenta 1, até 8.</p>
+  <a href="magnet:?xt=urn:btih:0000000000000000000000000000000000000001&amp;dn=No+HTML">Link no HTML</a>
+  <script>const noScript = "magnet:?xt=urn:btih:0000000000000000000000000000000000000002&dn=Dentro+de+um+script";</script>
+  <p>
+  <button data-caso="injetar">Injetar um link no HTML</button>
+  <button data-caso="abrir">window.open</button>
+  <button data-caso="campo">Escrever num campo</button>
+  <button data-caso="shadow">Criar um shadow DOM</button>
+  <button data-caso="copiar">Botão de copiar do site</button>
+  <button data-caso="rede">Buscar na rede</button>
+  </p>
+  <input id="campo" size="60">
+  <div id="saida"></div>
+  <script>
+  // Montado por partes: o link só existe quando o botão é clicado.
+  const M = (n) => 'magnet:?xt=urn:btih:' + String(n).padStart(40, '0');
+  const casos = {
+    injetar: () => { const a = document.createElement('a'); a.href = M(3); a.textContent = 'Injetado'; saida.append(a); },
+    abrir: () => { window.open(M(4)); },
+    campo: () => { campo.value = M(5); },
+    shadow: () => { const d = saida.appendChild(document.createElement('div')); d.attachShadow({ mode: 'open' }).innerHTML = '<a href="' + M(6) + '">No shadow</a>'; },
+    copiar: () => { navigator.clipboard.writeText(M(7)).catch(() => {}); },
+    rede: () => { fetch('data.json').then((r) => r.json()); },
+  };
+  for (const botao of document.querySelectorAll('button[data-caso]')) botao.onclick = casos[botao.dataset.caso];
+  </script>
+</body>
+</html>

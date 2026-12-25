@@ -59,7 +59,7 @@ test('voltar pelo histórico mostra os links de novo', async ({ page, server, nu
   await expect.poll(numbers(page)).toEqual([1]);
   await page.goto(server.url + '/outra');
   await expect.poll(numbers(page)).toEqual([]);
-  await page.goBack();
+  await page.goBack({ waitUntil: 'commit' });
   await expect.poll(numbers(page)).toEqual([1]);
 });
 

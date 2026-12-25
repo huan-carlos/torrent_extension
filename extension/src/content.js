@@ -2,23 +2,32 @@
 (() => {
   const { parseMagnet, extractMagnets } = MagnetExtractor;
   const BATCH_MS = 100;
+  const SLICE_MS = 10;
+  const MAX_KEPT = 500;
+  const RECENT_MS = 2500;
+  const PROSE_ATTRIBUTE = /^(title|alt|placeholder|aria-)/;
   const sent = new Set();
+  const kept = new Map(); // o que já foi achado nesta tela, para reenviar ao voltar pelo cache
   const observed = new WeakSet();
+  const roots = new Set();
+  let stack = [];
+  let pumping = false;
   let records = [];
   let scheduled = false;
   let found = [];
 
   function collect(magnet, source) {
     const id = `${magnet.uri}|${magnet.name ? 1 : 0}`;
-    if (sent.has(id)) return;
+    // Rede sempre é reenviada: o service worker precisa saber que o link é atual.
+    if (source === 'dom' && sent.has(id)) return;
     sent.add(id);
-    found.push({ ...magnet, source });
+    const link = { ...magnet, source };
+    if (kept.has(id) || kept.size < MAX_KEPT) kept.set(id, { link, at: Date.now() });
+    found.push(link);
   }
 
-  function flush() {
-    if (!found.length) return;
-    const links = found;
-    found = [];
+  function send(links) {
+    if (!links.length) return;
     try {
       chrome.runtime.sendMessage({ type: 'links', links }).catch(() => {});
     } catch {
@@ -26,11 +35,19 @@
     }
   }
 
-  // Um valor que é o próprio magnet vai inteiro, para preservar espaços no nome.
-  function scanString(value, source = 'dom', label = null) {
+  function flush() {
+    const links = found;
+    found = [];
+    send(links);
+  }
+
+  // Só um valor que é o próprio link (href, campo, argumento) vai inteiro, preservando
+  // espaços no nome. Em texto corrido o link termina no primeiro espaço.
+  function scanString(value, { source = 'dom', label = null, whole = false } = {}) {
     if (!value || !/magnet/i.test(value)) return;
-    const whole = /^\s*magnet:\?/i.test(value) && !/magnet:.*magnet:/is.test(value) && parseMagnet(value);
-    for (const magnet of whole ? [whole] : extractMagnets(value)) {
+    const exact = whole && /^\s*magnet:\?[^\r\n<>"]*$/i.test(value.trimEnd())
+      && !/magnet:.*magnet:/i.test(value) && parseMagnet(value);
+    for (const magnet of exact ? [exact] : extractMagnets(value)) {
       collect({ ...magnet, name: magnet.name ?? label }, source);
     }
   }
@@ -41,26 +58,59 @@
     return text && !/magnet:/i.test(text) ? text : null;
   }
 
-  function scanAttribute(element, value) {
-    if (value && /magnet/i.test(value)) scanString(value, 'dom', linkLabel(element));
+  function scanAttribute(element, name, value) {
+    if (value && /magnet/i.test(value)) {
+      scanString(value, { label: linkLabel(element), whole: !PROSE_ATTRIBUTE.test(name) });
+    }
   }
 
   function scanNode(node) {
     if (node.nodeType === Node.TEXT_NODE || node.nodeType === Node.COMMENT_NODE) return scanString(node.nodeValue);
     if (node.nodeType !== Node.ELEMENT_NODE) return;
-    for (const attribute of node.attributes) scanAttribute(node, attribute.value);
-    if (node.localName === 'input' || node.localName === 'textarea') scanString(node.value);
-    if (node.localName === 'template' && node.content) scanTree(node.content);
+    for (const { name, value } of node.attributes) scanAttribute(node, name, value);
+    if (node.localName === 'input' || node.localName === 'textarea') scanString(node.value, { whole: true });
+    if (node.localName === 'template' && node.content) enqueue(node.content);
     if (node.shadowRoot) watch(node.shadowRoot);
   }
 
-  function scanTree(root) {
-    scanNode(root);
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT | NodeFilter.SHOW_COMMENT);
-    while (walker.nextNode()) scanNode(walker.currentNode);
+  function enqueue(root) {
+    roots.add(root);
+    if (!pumping) {
+      pumping = true;
+      setTimeout(pump, 0);
+    }
   }
 
-  // Os registros guardam os nós, então o que já foi removido ainda é lido.
+  // Varre em fatias curtas para não travar a página. A pilha guarda os nós,
+  // então um trecho removido no meio da varredura ainda é lido.
+  function pump() {
+    const end = performance.now() + SLICE_MS;
+    let count = 0;
+    for (;;) {
+      if (!stack.length) {
+        const [root] = roots;
+        if (!root) break;
+        roots.delete(root);
+        stack.push(root);
+      }
+      const node = stack.pop();
+      scanNode(node);
+      for (let child = node.lastChild; child; child = child.previousSibling) stack.push(child);
+      if (++count % 50 === 0 && performance.now() > end) break;
+    }
+    flush();
+    pumping = stack.length > 0 || roots.size > 0;
+    if (pumping) setTimeout(pump, 0);
+  }
+
+  // Um nó cujo ancestral está no mesmo lote já será varrido junto com ele.
+  function covered(node, nodes) {
+    for (let parent = node.parentNode; parent; parent = parent.parentNode) {
+      if (nodes.has(parent)) return true;
+    }
+    return false;
+  }
+
   function processRecords() {
     scheduled = false;
     const batch = records;
@@ -72,11 +122,14 @@
         scanString(record.oldValue);
         nodes.add(record.target);
       } else {
-        scanAttribute(record.target, record.oldValue);
-        scanAttribute(record.target, record.target.getAttribute(record.attributeName));
+        const name = record.attributeName;
+        scanAttribute(record.target, name, record.oldValue);
+        scanAttribute(record.target, name, record.target.getAttribute(name));
       }
     }
-    nodes.forEach(scanTree);
+    for (const node of nodes) {
+      if (!covered(node, nodes)) enqueue(node);
+    }
     flush();
   }
 
@@ -96,23 +149,22 @@
         attributeOldValue: true, characterDataOldValue: true,
       });
     }
-    scanTree(root);
+    enqueue(root);
   }
 
-  function scanAll() {
-    scanTree(document);
-    flush();
-  }
-
+  // Troca de rota: esquece a tela antiga, menos as respostas de rede recentes.
   function rescan() {
     sent.clear();
-    scanAll();
+    for (const [id, { link, at }] of kept) {
+      if (link.source !== 'network' || Date.now() - at > RECENT_MS) kept.delete(id);
+    }
+    enqueue(document);
   }
 
   document.addEventListener('magnet-detector:found', (event) => {
     try {
-      const { text, source } = JSON.parse(event.detail);
-      scanString(String(text), source === 'network' ? 'network' : 'dom');
+      const { text, source, whole } = JSON.parse(event.detail);
+      scanString(String(text), { source: source === 'network' ? 'network' : 'dom', whole: whole === true });
       flush();
     } catch {
       // Evento forjado ou malformado.
@@ -121,14 +173,17 @@
   document.addEventListener('magnet-detector:shadow', (event) => {
     const root = event.composedPath()[0]?.shadowRoot;
     if (root) watch(root);
-    flush();
   });
 
   watch(document);
-  flush();
-  document.addEventListener('DOMContentLoaded', scanAll);
-  window.addEventListener('load', scanAll);
-  window.addEventListener('pageshow', (event) => event.persisted && rescan());
+  document.addEventListener('DOMContentLoaded', () => enqueue(document));
+  window.addEventListener('load', () => enqueue(document));
+  // Voltou do cache: a lista da aba foi zerada, então reenvia tudo desta tela.
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    send([...kept.values()].map((entry) => entry.link));
+    enqueue(document);
+  });
   chrome.runtime.onMessage.addListener((message) => {
     if (message?.type === 'rescan') rescan();
   });

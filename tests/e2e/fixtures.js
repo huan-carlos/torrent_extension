@@ -9,6 +9,8 @@ const test = base.test.extend({
   context: async ({}, use) => {
     const context = await base.chromium.launchPersistentContext('', {
       channel: 'chromium',
+      // O Playwright desliga o cache de voltar/avançar; o usuário real o tem ligado.
+      ignoreDefaultArgs: ['--disable-back-forward-cache'],
       args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
     });
     await use(context);
